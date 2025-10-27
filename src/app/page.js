@@ -1,19 +1,21 @@
-'use client';
+const handleSendOtp = async () => {
+  // your phone input state is something like: const [phone, setPhone] = useState("")
+  
+  const response = await fetch("/api/send-otp", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ phone }),  // <-- this is the important fix
+  });
 
-import { useState } from 'react';
-import LoginPage from '@/components/LoginPage';
-import UploaderPage from '@/components/UploaderPage';
+  const data = await response.json();
 
-export default function Home() {
-  const [user, setUser] = useState(null);
-
-  return (
-    <>
-      {user ? (
-        <UploaderPage userPhoneNumber={user} />
-      ) : (
-        <LoginPage onLoginSuccess={setUser} />
-      )}
-    </>
-  );
-}
+  if (response.ok) {
+    console.log("OTP sent successfully:", data);
+    // show success UI
+  } else {
+    console.error("Error sending OTP:", data);
+    // show error UI
+  }
+};
