@@ -1,5 +1,29 @@
 const handleSendOtp = async () => {
-  // your phone input state is something like: const [phone, setPhone] = useState("")
+  if (!phoneNumber) {
+    setError("Please enter a phone number");
+    return;
+  }
+
+  try {
+    const res = await fetch("/api/send-otp", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ phone: phoneNumber }), // ✅ match backend
+    });
+
+    const data = await res.json();
+
+    if (!res.ok) throw new Error(data.error || "Failed to send OTP");
+
+    console.log(data);
+    setError("");
+    alert("OTP sent successfully!");
+  } catch (error) {
+    console.error(error);
+    setError(error.message);
+  }
+};
+
   
   const response = await fetch("/api/send-otp", {
     method: "POST",
@@ -18,4 +42,3 @@ const handleSendOtp = async () => {
     console.error("Error sending OTP:", data);
     // show error UI
   }
-};
