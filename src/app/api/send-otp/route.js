@@ -1,41 +1,33 @@
-import twilio from 'twilio';
+import { NextResponse } from "next/server";
+import twilio from "twilio";
+import { Redis } from "@upstash/redis";
 
-export default async function handler(req, res) {
-  if (req.method !== 'POST')
-    return res.status(405).json({ error: 'Method not allowed' });
+const redis = new Redis({
+  url: process.env.UPSTASH_REDIS_REST_URL,
+  token: process.env.UPSTASH_REDIS_REST_TOKEN,
+});
 
-  const { phoneNumber } = req.body;
-  if (!phoneNumber)
-    return res.status(400).json({ error: 'Phone number is required' });
-
-  const accountSid = process.env.TWILIO_ACCOUNT_SID;
-  const authToken = process.env.TWILIO_AUTH_TOKEN;
-  const fromNumber = process.env.TWILIO_PHONE_NUMBER;
-
-  const client = twilio(accountSid, authToken);
-
-  // Generate 6-digit OTP
-  const otp = Math.floor(100000 + Math.random() * 900000).toString();
-
+export async function POST(request) {
   try {
-    // Store OTP in Upstash KV
-    await fetch(`${process.env.KV_REST_API_URL}/set/otp:${phoneNumber}/${otp}?EX=300`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${process.env.KV_REST_API_TOKEN}`,
-      },
-    });
+    const { phone } = await request.json();
+    const otp = Math.floor(100000 + Math.random() * 900000);
 
-    // Send OTP via Twilio
+    const client = twilio(
+      process.env.TWILIO_ACCOUNT_SID,
+      process.env.TWILIO_AUTH_TOKEN
+    );
+
     await client.messages.create({
       body: `Your verification code is ${otp}`,
-      from: fromNumber,
-      to: phoneNumber,
+      from: process.env.TWILIO_PHONE_NUMBER,
+      to: `+91${phone}`,
     });
 
-    return res.status(200).json({ message: 'OTP sent successfully' });
+    await redis.set(phone, otp, { ex: 300 }); // 5 minutes expiry
+
+    return NextResponse.json({ success: true });
   } catch (error) {
-    console.error('Error sending OTP:', error);
-    return res.status(500).json({ error: 'Failed to send OTP. Please try again.' });
+    console.error("Error sending OTP:", error);
+    return NextResponse.json({ error: "Failed to send OTP" }, { status: 500 });
   }
 }
