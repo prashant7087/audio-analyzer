@@ -1,47 +1,41 @@
-import { NextResponse } from 'next/server';
 import twilio from 'twilio';
-import { saveOTP } from '@/lib/otpStore';
 
-const client = twilio(
-  process.env.TWILIO_ACCOUNT_SID,
-  process.env.TWILIO_AUTH_TOKEN
-);
+export default async function handler(req, res) {
+  if (req.method !== 'POST')
+    return res.status(405).json({ error: 'Method not allowed' });
 
-export async function POST(request) {
+  const { phoneNumber } = req.body;
+  if (!phoneNumber)
+    return res.status(400).json({ error: 'Phone number is required' });
+
+  const accountSid = process.env.TWILIO_ACCOUNT_SID;
+  const authToken = process.env.TWILIO_AUTH_TOKEN;
+  const fromNumber = process.env.TWILIO_PHONE_NUMBER;
+
+  const client = twilio(accountSid, authToken);
+
+  // Generate 6-digit OTP
+  const otp = Math.floor(100000 + Math.random() * 900000).toString();
+
   try {
-    const { phoneNumber } = await request.json();
+    // Store OTP in Upstash KV
+    await fetch(`${process.env.KV_REST_API_URL}/set/otp:${phoneNumber}/${otp}?EX=300`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${process.env.KV_REST_API_TOKEN}`,
+      },
+    });
 
-    if (!phoneNumber) {
-      return NextResponse.json(
-        { error: 'Phone number is required' },
-        { status: 400 }
-      );
-    }
-
-    // Generate 6-digit OTP
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
-
-    // Send SMS via Twilio
+    // Send OTP via Twilio
     await client.messages.create({
-      body: `Your Audio Analyzer login code is: ${otp}`,
-      from: process.env.TWILIO_PHONE_NUMBER,
-      to: phoneNumber
+      body: `Your verification code is ${otp}`,
+      from: fromNumber,
+      to: phoneNumber,
     });
 
-    // Save OTP with 5-minute expiry
-    saveOTP(phoneNumber, otp);
-
-    console.log(`Sent OTP ${otp} to ${phoneNumber}`);
-
-    return NextResponse.json({
-      success: true,
-      message: 'OTP sent successfully.'
-    });
+    return res.status(200).json({ message: 'OTP sent successfully' });
   } catch (error) {
-    console.error('❌ Error sending OTP:', error);
-    return NextResponse.json(
-      { error: 'Failed to send OTP. Please try again.' },
-      { status: 500 }
-    );
+    console.error('Error sending OTP:', error);
+    return res.status(500).json({ error: 'Failed to send OTP. Please try again.' });
   }
 }

@@ -1,45 +1,39 @@
-import { NextResponse } from 'next/server';
-import { getOTP, deleteOTP } from '@/lib/otpStore';
+export default async function handler(req, res) {
+  if (req.method !== 'POST')
+    return res.status(405).json({ error: 'Method not allowed' });
 
-export async function POST(request) {
+  const { phoneNumber, otp } = req.body;
+  if (!phoneNumber || !otp)
+    return res.status(400).json({ error: 'Phone number and OTP are required' });
+
   try {
-    const { phoneNumber, otp } = await request.json();
+    // Fetch OTP from Upstash KV
+    const response = await fetch(`${process.env.KV_REST_API_URL}/get/otp:${phoneNumber}`, {
+      headers: {
+        Authorization: `Bearer ${process.env.KV_REST_API_TOKEN}`,
+      },
+    });
 
-    const storedData = getOTP(phoneNumber);
+    const data = await response.json();
+    const storedOtp = data.result;
 
-    if (!storedData) {
-      return NextResponse.json(
-        { error: 'OTP has expired or phone number is incorrect.' },
-        { status: 400 }
-      );
-    }
+    if (!storedOtp)
+      return res.status(400).json({ error: 'OTP has expired or phone number is incorrect.' });
 
-    if (Date.now() > storedData.expires) {
-      deleteOTP(phoneNumber);
-      return NextResponse.json(
-        { error: 'OTP has expired.' },
-        { status: 400 }
-      );
-    }
+    if (storedOtp !== otp)
+      return res.status(400).json({ error: 'Invalid OTP' });
 
-    if (storedData.otp === otp) {
-      deleteOTP(phoneNumber);
-      console.log(`Successfully verified OTP for ${phoneNumber}`);
-      return NextResponse.json({
-        success: true,
-        message: 'Login successful.'
-      });
-    } else {
-      return NextResponse.json(
-        { error: 'Invalid OTP.' },
-        { status: 400 }
-      );
-    }
+    // Delete OTP after successful verification
+    await fetch(`${process.env.KV_REST_API_URL}/del/otp:${phoneNumber}`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${process.env.KV_REST_API_TOKEN}`,
+      },
+    });
+
+    return res.status(200).json({ message: 'OTP verified successfully' });
   } catch (error) {
-    console.error('❌ Error verifying OTP:', error);
-    return NextResponse.json(
-      { error: 'Verification failed.' },
-      { status: 500 }
-    );
+    console.error('Error verifying OTP:', error);
+    return res.status(500).json({ error: 'Failed to verify OTP. Please try again.' });
   }
 }
